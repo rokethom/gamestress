@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game: Meteor Dodger!</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Add Tone.js library for audio -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+    <style>
+        body {
+            font-family: 'Press Start 2P', cursive;
+            background-color: #1a202c; /* bg-gray-900 */
+            color: #e2e8f0; /* text-gray-300 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            touch-action: none; /* Prevents default browser actions on touch */
+        }
+        .game-container {
+            border: 4px solid #4a5568; /* border-gray-700 */
+            border-radius: 12px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            background-color: #2d3748; /* bg-gray-800 */
+            padding: 1rem;
+            position: relative; /* Required for overlay positioning */
+        }
+        canvas {
+            background-color: #0c111a;
+            display: block;
+            border-radius: 8px;
+            cursor: none; /* Hide mouse cursor in the game area */
+        }
+        #gameOverScreen, #startScreen, #ethosRewardScreen {
+            background-color: rgba(26, 32, 44, 0.9);
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            border-radius: 8px; /* Match canvas */
+        }
+        .pixel-button {
+            background-color: #48bb78; /* green-500 */
+            border: none;
+            padding: 1rem 2rem;
+            color: white;
+            font-family: 'Press Start 2P', cursive;
+            text-transform: uppercase;
+            cursor: pointer;
+            border-radius: 8px;
+            box-shadow: 0 4px #2f855a; /* green-700 */
+            transition: all 0.1s ease-in-out;
+        }
+        .pixel-button:hover {
+            background-color: #38a169; /* green-600 */
+        }
+        .pixel-button:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px #2f855a;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 flex items-center justify-center min-h-screen">
+
+    <div class="game-container text-center p-4 md:p-6">
+        <h1 class="text-2xl md:text-4xl mb-4">Dodge the Meteors!</h1>
+        <div id="scoreBoard" class="text-xl md:text-2xl mb-4">Score: 0</div>
+        <div id="canvas-wrapper" class="relative">
+            <canvas id="gameCanvas" width="600" height="400"></canvas>
+            <!-- Start Screen -->
+            <div id="startScreen" class="flex flex-col items-center justify-center p-4">
+                <h2 class="text-4xl text-yellow-400 mb-8 text-center">Welcome!</h2>
+                <button id="startButton" class="pixel-button">Start</button>
+            </div>
+            <!-- Game Over Screen (hidden) -->
+            <div id="gameOverScreen" class="hidden flex-col items-center justify-center">
+                <h2 class="text-5xl text-red-500 mb-4">GAME OVER</h2>
+                <p id="finalScore" class="text-3xl mb-8">Final Score: 0</p>
+                <button id="restartButton" class="pixel-button">Play Again</button>
+            </div>
+            <!-- Ethos Reward Screen (hidden) -->
+            <div id="ethosRewardScreen" class="hidden flex-col items-center justify-center p-4">
+                <h2 class="text-4xl text-cyan-400 mb-6 text-center">ULTIMATE REWARD!</h2>
+                <p class="text-xl text-center mb-8">Congratulations!<br>You've won an Ethos code key!</p>
+                <button id="continueButton" class="pixel-button">Continue</button>
+            </div>
+        </div>
+        <div class="mt-4 text-sm text-gray-400">Use arrow keys (← →) or touch the screen to move.</div>
+    </div>
+
+    <script>
+        // --- Game Initialization ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreBoard = document.getElementById('scoreBoard');
+        const startScreen = document.getElementById('startScreen');
+        const startButton = document.getElementById('startButton');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScore = document.getElementById('finalScore');
+        const restartButton = document.getElementById('restartButton');
+        const ethosRewardScreen = document.getElementById('ethosRewardScreen');
+        const continueButton = document.getElementById('continueButton');
+
+        // --- Audio Variables ---
+        let audioReady = false;
+        let scoreSound, levelUpSound, gameOverSound, clickSound, rewardSound, bgMusicLoop;
+
+        // --- Audio Setup Function ---
+        function setupAudio() {
+            try {
+                if (audioReady) return;
+                scoreSound = new Tone.Synth({ oscillator: { type: 'sine' }, envelope: { attack: 0.005, decay: 0.1, sustain: 0.3, release: 1 } }).toDestination();
+                levelUpSound = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'fatsawtooth' } }).toDestination();
+                gameOverSound = new Tone.NoiseSynth({ noise: { type: 'brown' }, envelope: { attack: 0.005, decay: 0.2, sustain: 0.1 } }).toDestination();
+                clickSound = new Tone.MembraneSynth().toDestination();
+                rewardSound = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle8' } }).toDestination();
+                const musicSynth = new Tone.AMSynth().toDestination();
+                bgMusicLoop = new Tone.Sequence((time, note) => {
+                    musicSynth.triggerAttackRelease(note, '8n', time);
+                }, ['C2', 'G2', 'Eb2', 'Bb2'], '2n');
+                Tone.Transport.bpm.value = 100;
+                audioReady = true;
+                console.log("Audio ready!");
+            } catch (e) {
+                console.error("Failed to setup audio:", e);
+            }
+        }
+        
+        // --- Function to start audio and game ---
+        let gameStarted = false;
+        async function startGameFlow() {
+            if (gameStarted) return;
+            gameStarted = true;
+            try {
+                await Tone.start();
+                setupAudio();
+                if (audioReady) clickSound.triggerAttackRelease("C2", "8n");
+            } catch (e) {
+                console.error("Could not start audio:", e);
+            }
+            startScreen.classList.add('hidden');
+            init();
+        }
+
+        // Adjust canvas size
+        function resizeCanvas() {
+            const container = canvas.parentElement.parentElement;
+            const containerWidth = container.clientWidth - 32;
+            const aspectRatio = 400 / 600;
+            canvas.width = containerWidth;
+            canvas.height = containerWidth * aspectRatio;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- Game Variables ---
+        let player, meteors, score, gameOver, keys;
+        let meteorSpawnTimer = 0;
+        let meteorSpeed, meteorSpawnRate;
+        let gamePaused = false;
+        let ethosRewardShown = false;
+
+        // --- Player Character ---
+        function initializePlayer() {
+            return {
+                x: canvas.width / 2 - 20,
+                y: canvas.height - 50,
+                width: 40,
+                height: 40,
+                speed: 8,
+                emoji: '🧑‍🚀' 
+            };
+        }
+
+        // --- Game Reset ---
+        function init() {
+            player = initializePlayer();
+            meteors = [];
+            score = 0;
+            gameOver = false;
+            gamePaused = false;
+            ethosRewardShown = false;
+            keys = { ArrowLeft: false, ArrowRight: false };
+            meteorSpeed = 2;
+            meteorSpawnRate = 100; 
+            
+            scoreBoard.textContent = 'Score: 0';
+            gameOverScreen.classList.add('hidden');
+            gameOverScreen.classList.remove('flex');
+            ethosRewardScreen.classList.add('hidden');
+            ethosRewardScreen.classList.remove('flex');
+
+
+            if (audioReady) {
+                Tone.Transport.start();
+                bgMusicLoop.start(0);
+                Tone.Transport.bpm.value = 100;
+            }
+
+            gameLoop();
+        }
+
+        // --- Input Controls ---
+        document.addEventListener('keydown', (e) => {
+            if (!gameStarted) return;
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') keys[e.key] = true;
+        });
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') keys[e.key] = false;
+        });
+        
+        canvas.addEventListener('touchstart', (e) => {
+            if (gameOver || !gameStarted || gamePaused) return;
+            e.preventDefault();
+            const touchX = e.touches[0].clientX;
+            const canvasRect = canvas.getBoundingClientRect();
+            player.x = touchX - canvasRect.left - player.width / 2;
+        }, { passive: false });
+        canvas.addEventListener('touchmove', (e) => {
+            if (gameOver || !gameStarted || gamePaused) return;
+            e.preventDefault();
+            const touchX = e.touches[0].clientX;
+            const canvasRect = canvas.getBoundingClientRect();
+            player.x = touchX - canvasRect.left - player.width / 2;
+        }, { passive: false });
+
+        // --- Drawing Functions ---
+        function drawPlayer() {
+            ctx.font = '36px sans-serif';
+            ctx.fillText(player.emoji, player.x, player.y + player.height - 5);
+        }
+        function drawMeteors() {
+            meteors.forEach(meteor => {
+                ctx.beginPath();
+                ctx.arc(meteor.x, meteor.y, meteor.radius, 0, Math.PI * 2);
+                ctx.fillStyle = '#a0aec0';
+                ctx.fill();
+                ctx.closePath();
+            });
+        }
+
+        // --- Game Logic ---
+        function movePlayer() {
+            if (keys.ArrowLeft && player.x > 0) player.x -= player.speed;
+            if (keys.ArrowRight && player.x < canvas.width - player.width) player.x += player.speed;
+        }
+        function spawnMeteor() {
+            meteorSpawnTimer++;
+            if (meteorSpawnTimer > meteorSpawnRate) {
+                const radius = Math.random() * 20 + 10;
+                const x = Math.random() * (canvas.width - radius * 2) + radius;
+                meteors.push({ x: x, y: -radius, radius: radius });
+                meteorSpawnTimer = 0;
+            }
+        }
+
+        function updateMeteors() {
+            for (let i = meteors.length - 1; i >= 0; i--) {
+                const meteor = meteors[i];
+                meteor.y += meteorSpeed;
+
+                if (meteor.y > canvas.height + meteor.radius) {
+                    meteors.splice(i, 1);
+                    score++;
+                    scoreBoard.textContent = `Score: ${score}`;
+                    if(audioReady) scoreSound.triggerAttackRelease('C5', '8n');
+
+                    const levelUp = (newSpeed, newRate, notes, newBpm) => {
+                        meteorSpeed = newSpeed;
+                        meteorSpawnRate = newRate;
+                        if(audioReady) {
+                            levelUpSound.triggerAttackRelease(notes, '4n');
+                            Tone.Transport.bpm.value = newBpm;
+                        }
+                    };
+
+                    // *** SCORE LOGIC CHANGE HERE ***
+                    if (score === 5) levelUp(4, 60, ['C4', 'E4', 'G4'], 110);
+                    else if (score === 10) levelUp(6, 40, ['D4', 'F#4', 'A4'], 120);
+                    else if (score === 21) levelUp(9, 20, ['E4', 'G#4', 'B4'], 140);
+                    else if (score === 30) levelUp(12, 4, ['F#4', 'A#4', 'C#5'], 160);
+                    else if (score === 50) levelUp(15, 2, ['G#4', 'C5', 'D#5'], 180);
+                    else if (score === 100 && !ethosRewardShown) showEthosReward(); // Reward at score 100
+                }
+
+                const dist = Math.hypot(player.x + player.width/2 - meteor.x, player.y + player.height/2 - meteor.y);
+                if (dist - meteor.radius - player.width/2 < 1) {
+                    endGame();
+                }
+            }
+        }
+        
+        function showEthosReward() {
+            gamePaused = true;
+            ethosRewardShown = true;
+            if(audioReady) {
+                rewardSound.triggerAttackRelease(['C4', 'E4', 'G4', 'C5'], '1s');
+            }
+            ethosRewardScreen.classList.remove('hidden');
+            ethosRewardScreen.classList.add('flex');
+        }
+
+        function hideEthosReward() {
+            gamePaused = false;
+            if(audioReady) {
+                clickSound.triggerAttackRelease("C2", "8n");
+            }
+            ethosRewardScreen.classList.add('hidden');
+            ethosRewardScreen.classList.remove('flex');
+        }
+
+        function endGame() {
+            if(gameOver) return;
+            gameOver = true;
+            if(audioReady) {
+                gameOverSound.triggerAttackRelease("0.5");
+                bgMusicLoop.stop();
+                Tone.Transport.stop();
+            }
+            finalScore.textContent = `Final Score: ${score}`;
+            gameOverScreen.classList.remove('hidden');
+            gameOverScreen.classList.add('flex');
+        }
+
+        // --- Main Game Loop ---
+        function gameLoop() {
+            if (gameOver) return;
+            
+            if (!gamePaused) {
+                // Update all game logic
+                movePlayer(); 
+                spawnMeteor(); 
+                updateMeteors(); 
+
+                // Draw the new frame after all logic is updated
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                drawPlayer(); 
+                drawMeteors();
+            }
+
+            // Request the next animation frame
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- Event Listeners ---
+        startButton.addEventListener('click', startGameFlow);
+        restartButton.addEventListener('click', () => {
+            if(audioReady) clickSound.triggerAttackRelease("C2", "8n");
+            init();
+        });
+        continueButton.addEventListener('click', hideEthosReward);
+    </script>
+</body>
+</html>
